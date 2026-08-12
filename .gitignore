@@ -1,0 +1,8 @@
+/build/
+*.zip
+*.vcd
+*.log
+*.aux
+*.out
+*.toc
+*~

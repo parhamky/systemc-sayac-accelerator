@@ -1,0 +1,21 @@
+if(NOT DEFINED TEST_DIR OR NOT DEFINED WAV_TO_TXT OR NOT DEFINED INPUT_WAV)
+    message(FATAL_ERROR "TEST_DIR, WAV_TO_TXT, and INPUT_WAV are required")
+endif()
+
+file(REMOVE_RECURSE "${TEST_DIR}")
+file(MAKE_DIRECTORY "${TEST_DIR}")
+set(OUTPUT_TXT "${TEST_DIR}/noisy.txt")
+execute_process(
+    COMMAND "${WAV_TO_TXT}" "${INPUT_WAV}" "${OUTPUT_TXT}"
+    RESULT_VARIABLE RESULT
+    OUTPUT_VARIABLE STDOUT
+    ERROR_VARIABLE STDERR)
+if(NOT RESULT EQUAL 0)
+    message(FATAL_ERROR "wav_to_txt failed\n${STDOUT}\n${STDERR}")
+endif()
+file(STRINGS "${OUTPUT_TXT}" SAMPLES)
+list(LENGTH SAMPLES SAMPLE_COUNT)
+if(NOT SAMPLE_COUNT EQUAL 22050)
+    message(FATAL_ERROR
+        "default WAV conversion produced ${SAMPLE_COUNT}, expected 22050")
+endif()

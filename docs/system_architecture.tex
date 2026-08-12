@@ -1,0 +1,381 @@
+% !TeX program = xelatex
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[a4paper,top=16mm,bottom=17mm,left=15mm,right=15mm]{geometry}
+\usepackage{booktabs,tabularx,array}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,backgrounds}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!45!black}
+\usepackage{xepersian}
+
+\settextfont[Scale=1.0]{Vazirmatn}
+\setlatintextfont[Scale=0.90]{DejaVu Sans}
+\setmonofont[Scale=0.82]{DejaVu Sans Mono}
+\setdigitfont{Vazirmatn}
+
+\definecolor{controlblue}{HTML}{2F6FB0}
+\definecolor{legacygray}{HTML}{D9DEE5}
+\definecolor{busorange}{HTML}{F0A33A}
+\definecolor{datapurple}{HTML}{7857A6}
+\definecolor{datared}{HTML}{C74747}
+\definecolor{irqgreen}{HTML}{398B59}
+\definecolor{firblue}{HTML}{DCEBFA}
+\definecolor{nativeblue}{HTML}{CFE3F6}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{معماری سامانه \lr{SAYAC FIR}}
+\fancyhead[L]{\lr{Phase 2 Bus / Phase 3 Channel}}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.18}
+\newcommand{\eng}[1]{\lr{#1}}
+\newcommand{\code}[1]{\lr{\texttt{#1}}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries معماری نهایی توسعه \eng{SAYAC} با \eng{FIR} و \eng{FIR DMA}}\\[2mm]
+{\large\eng{System Architecture — Wired Bus and Abstract Channel}}\\[1mm]
+{\small پرهام کیهانی ـ ۲۲۰۷۰۳۰۸۹ ـ دانشگاه تهران ـ بهار ۱۴۰۵}
+\end{center}
+
+\section*{۱. معماری کلی}
+
+\begin{figure}[h]
+\centering
+\begin{latin}
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\small,>=Latex,
+  box/.style={draw,rounded corners=2pt,minimum width=29mm,minimum height=11mm,align=center,thick},
+  buslink/.style={draw=busorange!85!black,very thick,-{Latex[length=2.1mm]}},
+  control/.style={draw=controlblue,thick,-{Latex[length=2.1mm]}},
+  indata/.style={draw=datapurple,very thick,-{Latex[length=2.2mm]}},
+  outdata/.style={draw=datared,very thick,-{Latex[length=2.2mm]}},
+  irq/.style={draw=irqgreen,very thick,-{Latex[length=2.2mm]}}
+]
+\node[box,fill=controlblue!18,minimum width=34mm,minimum height=15mm] (cpu) at (0,0)
+  {Processor Bracket\\\scriptsize C management through HAL};
+\node[box,fill=busorange!28,minimum width=37mm,minimum height=22mm] (ic) at (4.5,0)
+  {System Interconnect\\\scriptsize Phase 2: Original SAYAC Bus\\\scriptsize Phase 3: SharedBusChannel};
+
+\node[box,fill=legacygray] (ram) at (9.0,3.0) {RAM\\\scriptsize 0x0000--0xAFFF};
+\node[box,fill=legacygray] (mma) at (9.0,1.55) {Existing MatMul\\\scriptsize 0xB000--0xB007};
+\node[box,fill=legacygray] (ldma) at (12.6,1.55) {Legacy DMA\\\scriptsize 0xB008--0xB00F};
+\node[box,fill=legacygray] (pic) at (16.2,1.55) {PIC\\\scriptsize 0xB010--0xB017};
+
+\node[box,fill=nativeblue,minimum width=30mm] (fdma) at (9.0,-0.7)
+  {Dedicated FIR DMA\\\scriptsize 0xB018--0xB01B};
+\node[box,fill=datapurple!13,minimum width=23mm] (infifo) at (12.3,-0.7) {Input FIFO};
+\node[box,fill=nativeblue,minimum width=28mm,minimum height=14mm] (fir) at (15.8,-2.0)
+  {31-Tap FIR\\\scriptsize 0xB01C--0xB03F};
+\node[box,fill=datared!12,minimum width=23mm] (outfifo) at (12.3,-3.3) {Output FIFO};
+\node[draw=controlblue,dashed,rounded corners=3pt,fit=(fdma)(infifo)(fir)(outfifo),
+      inner sep=5mm,label={[controlblue]below:FIR acceleration subsystem}] {};
+
+\draw[control] (cpu) -- (ic);
+\draw[buslink] (ic) -- (ram);
+\draw[buslink] (ic) -- (mma);
+\draw[buslink] (ic) -- (ldma);
+\draw[buslink] (ic) -- (pic);
+\draw[buslink] (ic) -- (fdma);
+\draw[buslink] (ic.south) to[bend right=13] (fir.west);
+
+\draw[indata] (fdma) -- (infifo);
+\draw[indata] (infifo) -- (fir);
+\draw[outdata] (fir) -- (outfifo);
+\draw[outdata] (outfifo) -- (fdma);
+
+\coordinate (irqjoin) at (4.5,-5.4);
+\draw[draw=irqgreen,very thick] (fdma.south) |- (irqjoin);
+\draw[draw=irqgreen,very thick] (fir.south) |- (irqjoin);
+\draw[irq] (irqjoin) -| node[below,pos=0.40]{separate FIR / DMA interrupts} (cpu.south);
+\end{tikzpicture}}
+\end{latin}
+\caption{یک سامانه منطقی مشترک برای هر دو فاز؛ فقط سازوکار اتصال تغییر می‌کند.}
+\end{figure}
+
+\begin{center}
+\begin{latin}
+\begin{tikzpicture}[font=\sffamily\scriptsize]
+\node[draw,fill=controlblue!18,minimum width=18mm] at (0,0) {control};
+\node[draw,fill=legacygray,minimum width=25mm] at (2.6,0) {existing SAYAC};
+\node[draw,fill=busorange!28,minimum width=22mm] at (5.6,0) {interconnect};
+\node[draw,fill=datapurple!14,minimum width=20mm] at (8.4,0) {input path};
+\node[draw,fill=datared!14,minimum width=20mm] at (11.0,0) {output path};
+\node[draw,fill=irqgreen!15,minimum width=18mm] at (13.5,0) {interrupt};
+\end{tikzpicture}
+\end{latin}
+\end{center}
+
+پردازنده کنترل می‌کند، \eng{FIR DMA} داده را جابه‌جا می‌کند و \eng{FIR}
+محاسبه \eng{Q1.15} را انجام می‌دهد. هیچ مسیر مستقیمی از \eng{DMA} به درون
+حافظه وجود ندارد. \eng{MatMul}، \eng{DMA} قدیمی و \eng{PIC} در هر دو مدل
+حاضر و آدرس‌پذیرند، هرچند برنامه اصلی صوت از آن‌ها استفاده نمی‌کند.
+
+\clearpage
+\section*{۲. جریان داده و کنترل صوت}
+
+\begin{figure}[h]
+\centering
+\begin{latin}
+\begin{tikzpicture}[font=\sffamily\small,>=Latex,
+  flowbox/.style={draw,rounded corners=2pt,minimum width=43mm,minimum height=9mm,align=center,thick},
+  downin/.style={draw=datapurple,very thick,-{Latex[length=2.4mm]}},
+  downout/.style={draw=datared,very thick,-{Latex[length=2.4mm]}},
+  ctl/.style={draw=controlblue,thick,dashed,-{Latex[length=2.1mm]}},
+  irq/.style={draw=irqgreen,very thick,-{Latex[length=2.1mm]}}
+]
+\node[flowbox,fill=controlblue!18] (cpu) at (-5,0) {Processor Bracket\\\scriptsize configure / schedule / acknowledge};
+\node[flowbox,fill=legacygray] (ramin) at (0,3.1) {RAM region: noisy input};
+\node[flowbox,fill=nativeblue] (dmain) at (0,1.9) {FIR DMA (memory $\rightarrow$ FIR)};
+\node[flowbox,fill=datapurple!13] (infifo) at (0,0.7) {SystemC input FIFO};
+\node[flowbox,fill=nativeblue,minimum height=13mm] (fir) at (0,-0.6) {31-Tap FIR\\\scriptsize Q1.15 MAC, shift, saturation};
+\node[flowbox,fill=datared!13] (outfifo) at (0,-1.9) {SystemC output FIFO};
+\node[flowbox,fill=nativeblue] (dmaout) at (0,-3.1) {same FIR DMA (FIR $\rightarrow$ memory)};
+\node[flowbox,fill=legacygray] (ramout) at (0,-4.3) {Same RAM region: clean output};
+
+\draw[downin] (ramin) -- (dmain);
+\draw[downin] (dmain) -- node[right]{write samples} (infifo);
+\draw[downin] (infifo) -- (fir);
+\draw[downout] (fir) -- (outfifo);
+\draw[downout] (outfifo) -- node[right]{read samples} (dmaout);
+\draw[downout] (dmaout) -- (ramout);
+
+\draw[ctl] (cpu) -- (dmain);
+\draw[ctl] (cpu) -- (fir);
+\draw[ctl] (cpu) -- (dmaout);
+\draw[irq] (fir.west) to[bend left=12] node[below,sloped]{FIR completion} (cpu.south east);
+\draw[irq] (dmaout.west) to[bend left=24] node[below,sloped]{DMA completion} (cpu.south);
+
+\node[draw=datapurple,dashed,rounded corners,fit=(dmain)(infifo)(fir),inner sep=3mm] {};
+\node[draw=datared,dashed,rounded corners,fit=(fir)(outfifo)(dmaout),inner sep=3mm] {};
+\end{tikzpicture}
+\end{latin}
+\caption{جریان ساده‌شده نمونه‌ها؛ دو نمایش \eng{FIR DMA} مربوط به دو مرحله زمانی همان مؤلفه است.}
+\end{figure}
+
+\begin{center}
+\begin{tabularx}{0.92\textwidth}{>{\bfseries}r X}
+ورودی & نیم‌ثانیه اول صوت در نرخ ۴۴۱۰۰ هرتز، یعنی دقیقاً ۲۲۰۵۰ نمونه، بدون تقسیم‌بندی میزبان پردازش می‌شود. \\
+قطعه سخت‌افزاری & ۴۳ قطعه کامل ۵۱۲تایی و یک قطعه نهایی ۳۴تایی اجرا می‌شود. تاریخچه ۳۰ نمونه‌ای \eng{FIR} بین قطعه‌های همان جریان حفظ می‌شود. \\
+جریان تازه & \eng{CLEAR\_HISTORY} فقط در ابتدای یک صوت مستقل یا بازنشانی صادر می‌شود. \\
+پردازش درجا & انتقال خروجی فیلتر همان پایه انتقال ورودی را دارد. تبدیل ۲ برابر رو به جلو و تبدیل ۰٫۵ برابر رو به عقب روی همان ناحیه اجرا می‌شوند. \\
+وقفه & پردازنده پایان \eng{DMA} ورودی، \eng{DMA} خروجی و \eng{FIR} را مستقل مشاهده و با نوشتن یک در بیت انتظار، پاک می‌کند. \\
+\end{tabularx}
+\end{center}
+
+\clearpage
+\section*{۳. فاز ۲ ـ باس سیمی}
+
+\begin{figure}[h]
+\centering
+\begin{latin}
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\small,>=Latex,
+  master/.style={draw,rounded corners,fill=controlblue!15,minimum width=34mm,minimum height=12mm,align=center,thick},
+  target/.style={draw,rounded corners,fill=legacygray,minimum width=27mm,minimum height=11mm,align=center,thick},
+  newtarget/.style={target,fill=nativeblue},
+  wire/.style={<->,>=Latex,thick},
+  req/.style={draw=busorange!85!black,very thick,<->,>=Latex}
+]
+\node[master] (cpu) at (0,3.1) {Processor\\master};
+\node[master] (ldma) at (5.0,3.1) {Legacy DMA\\master side};
+\node[master] (fdma) at (10.0,3.1) {FIR DMA\\master side};
+\node[draw,rounded corners,fill=busorange!28,minimum width=145mm,minimum height=20mm,align=center,thick] (bus) at (5.0,1.0)
+  {ORIGINAL SAYAC WIRED BUS\\\scriptsize address / write-data / read-data / read / write / select / ready / request / grant};
+
+\node[target] (ram) at (-1.8,-1.4) {RAM};
+\node[target] (mma) at (1.0,-1.4) {MatMul};
+\node[target] (ldt) at (3.8,-1.4) {Legacy DMA\\registers};
+\node[target] (pic) at (6.6,-1.4) {PIC};
+\node[newtarget] (fdt) at (9.4,-1.4) {FIR DMA\\registers};
+\node[newtarget] (fir) at (12.2,-1.4) {31-Tap FIR};
+
+\draw[req] (cpu) -- node[left]{request/grant} (bus);
+\draw[req] (ldma) -- (bus);
+\draw[req] (fdma) -- (bus);
+\foreach \n in {ram,mma,ldt,pic,fdt,fir} {\draw[wire] (bus) -- (\n);}
+
+\node[draw=datapurple,dashed,rounded corners,fit=(fdma)(fdt)(fir),inner sep=3mm,
+  label={[datapurple]below:FIR extension}] {};
+\end{tikzpicture}}
+\end{latin}
+\caption{در فاز ۲ همه سیگنال‌های ارتباط و دست‌دهی در مرز اتصال دیده می‌شوند.}
+\end{figure}
+
+\begin{center}
+\begin{tabularx}{0.94\textwidth}{>{\bfseries}r X}
+آغازگرها & پردازنده، سمت آغازگر \eng{DMA} قدیمی و سمت آغازگر \eng{FIR DMA}. \\
+هدف‌ها & حافظه، \eng{MatMul}، رجیسترهای \eng{DMA} قدیمی، \eng{PIC}، رجیسترهای \eng{FIR DMA} و \eng{FIR}. \\
+داوری & الگوریتم داوری فایل اصلی \code{sayac/Bus.h} بدون تغییر استفاده می‌شود. \\
+اتصال & تطبیق‌دهنده‌های نوع سیگنال فقط اجزای جدید را به درگاه‌های چهارحالته باس اصلی وصل می‌کنند؛ \eng{DMA} و \eng{MatMul} موجود مستقیماً همان منبع تأمین‌شده‌اند. \\
+تراکنش & باس چندضربی نیست. \eng{FIR DMA} مطابق شمار پیکربندی‌شده، خواندن/نوشتن‌های عادی تک‌کلمه‌ای صادر می‌کند. \\
+\end{tabularx}
+\end{center}
+
+\vspace{4mm}
+\begin{center}
+\fcolorbox{busorange!80!black}{busorange!8}{\parbox{0.88\textwidth}{
+\centering
+\textbf{اصل فاز ۲:} پردازنده و \eng{DMA}ها مانند سخت‌افزار واقعی، آدرس، داده، خواندن/نوشتن و چرخه آماده را روی باس سیمی تجربه می‌کنند.
+}}
+\end{center}
+
+\clearpage
+\section*{۴. فاز ۳ ـ کانال انتزاعی}
+
+\begin{figure}[h]
+\centering
+\begin{latin}
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\small,>=Latex,
+  init/.style={draw,rounded corners,fill=controlblue!15,minimum width=34mm,minimum height=11mm,align=center,thick},
+  tgt/.style={draw,rounded corners,minimum width=31mm,minimum height=12mm,align=center,thick},
+  txn/.style={very thick,-{Latex[length=2.2mm]}}
+]
+\node[init] (cpu) at (0,2.8) {Processor\\sc\_port};
+\node[init] (fdma) at (0,1.25) {FIR DMA\\sc\_port};
+\node[init,fill=legacygray] (ldma) at (0,-0.3) {Legacy DMA\\hierarchical initiator};
+\node[draw,rounded corners,fill=busorange!30,minimum width=47mm,minimum height=35mm,align=center,thick] (bus) at (5.0,1.25)
+  {SharedBusChannel\\\scriptsize queued round-robin arbitration\\\scriptsize address decode + local translation\\\scriptsize synchronization + routing\\\scriptsize timing + error completion + trace};
+
+\node[tgt,fill=nativeblue] (ram) at (10.2,3.0) {Native RAM target};
+\node[tgt,fill=nativeblue] (native) at (10.2,1.45) {Native targets\\\scriptsize FIR / FIR DMA registers};
+\node[tgt,fill=busorange!12] (hier) at (10.2,-0.45) {Hierarchical target\\channels};
+\node[tgt,fill=legacygray,minimum width=36mm] (legacy) at (14.6,-0.45) {Legacy signal-level IP\\\scriptsize MatMul / DMA / PIC};
+\node[tgt,fill=white] (mon) at (10.2,-2.2) {Transaction Monitor};
+
+\draw[txn] (cpu) -- (bus);
+\draw[txn] (fdma) -- (bus);
+\draw[txn] (ldma) -- (bus);
+\draw[txn] (bus) -- (ram);
+\draw[txn] (bus) -- (native);
+\draw[txn] (bus) -- (hier);
+\draw[txn] (hier) -- (legacy);
+\draw[dashed,thick,-{Latex}] (bus) -- (mon);
+\end{tikzpicture}}
+\end{latin}
+\caption{در مرز عمومی فاز ۳ فقط تراکنش و پاسخ دیده می‌شود؛ سیم‌های قدیمی داخل کانال سلسله‌مراتبی محصورند.}
+\end{figure}
+
+\begin{center}
+\begin{tabularx}{0.94\textwidth}{>{\bfseries}r X}
+رابط \eng{SystemC} & آغازگرها \code{sc\_port<BusTransportIf>} و هدف‌ها \code{sc\_export<BusTargetIf>} دارند. \\
+\eng{SharedBusChannel} & ارتباط، همگام‌سازی، صف درخواست، داوری \eng{Round-Robin} بدون گرسنگی، رمزگشایی، تبدیل آدرس، مسیریابی، زمان‌بندی و ثبت تراکنش. \\
+کانال سلسله‌مراتبی & تراکنش هدف را به آدرس/داده/خواندن/نوشتن/انتخاب/آماده داخلی تبدیل می‌کند و پاسخ را بازمی‌گرداند. \\
+خطا & آدرس بدون هدف یا خطای هدف با پاسخ صریح پایان می‌یابد؛ مالکیت همیشه آزاد می‌شود و بن‌بست رخ نمی‌دهد. \\
+زمان & حالت تابعی برای آزمون سریع و حالت زمان‌دار برای تأخیر داوری، فاز آدرس، پاسخ و رقابت وجود دارد. \\
+مشاهده‌پذیری & مانیتور زمان درخواست، اعطا و پایان، آغازگر، فرمان، آدرس سراسری/محلی، داده، هدف و نتیجه را ثبت می‌کند. \\
+\end{tabularx}
+\end{center}
+
+\vspace{2mm}
+\begin{center}
+\fcolorbox{controlblue}{controlblue!6}{\parbox{0.88\textwidth}{
+\centering
+\textbf{اصل فاز ۳:} قرارداد دستگاه و محاسبه تغییر نمی‌کند؛ کانال نحوه ارتباط و همگام‌سازی را انتزاع می‌کند.
+}}
+\end{center}
+
+\clearpage
+\section*{۵. نقشه حافظه و قراردادهای اصلی}
+
+آدرس‌ها کلمه‌ای و ۱۶ بیتی‌اند. منبع یگانه تعریف‌ها
+\code{include/address\_map.h} است و \code{address\_map.hpp} کنترل‌های زمان
+ترجمه را اضافه می‌کند.
+
+\begin{center}
+\begin{latin}
+\rowcolors{2}{white}{gray!7}
+\begin{tabular}{l c c c l}
+\toprule
+\textbf{Region} & \textbf{Base} & \textbf{End} & \textbf{Words} & \textbf{Type} \\
+\midrule
+RAM & 0x0000 & 0xAFFF & 45056 & Original SAYAC \\
+MatMul & 0xB000 & 0xB007 & 8 & Original SAYAC \\
+Legacy DMA & 0xB008 & 0xB00F & 8 & Original SAYAC \\
+PIC & 0xB010 & 0xB017 & 8 & Original SAYAC \\
+FIR DMA & 0xB018 & 0xB01B & 4 & New extension \\
+31-Tap FIR & 0xB01C & 0xB03F & 36 & New extension \\
+\bottomrule
+\end{tabular}
+\end{latin}
+\end{center}
+
+\vspace{4mm}
+\begin{minipage}[t]{0.48\textwidth}
+\begin{latin}
+\centering
+\textbf{FIR registers}\par\smallskip
+\rowcolors{2}{white}{controlblue!6}
+\begin{tabular}{c l}
+\toprule
+\textbf{Offset} & \textbf{Meaning} \\
+\midrule
+0x00 & Control: START, CLEAR\_HISTORY \\
+0x01 & Status: BUSY/DONE/ERROR/IRQ \\
+0x02 & Sample Count \\
+0x04--0x22 & Coefficients 0--30 \\
+\bottomrule
+\end{tabular}
+\end{latin}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.48\textwidth}
+\begin{latin}
+\centering
+\textbf{FIR DMA registers}\par\smallskip
+\rowcolors{2}{white}{busorange!8}
+\begin{tabular}{c l}
+\toprule
+\textbf{Offset} & \textbf{Meaning} \\
+\midrule
+0x00 & Base Address \\
+0x01 & Config: enable/direction/size/count/IRQ \\
+0x02 & Status: busy/done/error/IRQ \\
+0x03 & Transferred sample count \\
+\bottomrule
+\end{tabular}
+\end{latin}
+\end{minipage}
+
+\begin{center}
+\small
+فیلدهای اندازه و شمار، تعداد انتقال موتور \eng{DMA} را تعیین می‌کنند؛ آن‌ها
+پروتکل چندضربی برای باس ایجاد نمی‌کنند.
+\end{center}
+
+\vspace{6mm}
+\begin{center}
+\begin{latin}
+\begin{tikzpicture}[font=\sffamily\small,>=Latex,
+  b/.style={draw,rounded corners,minimum width=32mm,minimum height=10mm,align=center,thick}]
+\node[b,fill=controlblue!15] (p) at (0,0) {C workload};
+\node[b,fill=controlblue!10] (h) at (3.8,0) {Processor HAL};
+\node[b,fill=controlblue!15] (br) at (7.6,0) {Processor Bracket};
+\node[b,fill=busorange!22] (i) at (11.4,0) {Bus / Channel};
+\draw[very thick,-{Latex}] (p)--(h);
+\draw[very thick,-{Latex}] (h)--(br);
+\draw[very thick,-{Latex}] (br)--(i);
+\end{tikzpicture}
+\end{latin}
+\end{center}
+
+\begin{center}
+\begin{tabularx}{0.92\textwidth}{>{\bfseries}r X}
+فیلتر & ۳۱ ضریب \eng{Q1.15}، انباشتگر ۶۴ بیتی، شیفت ۱۵، اشباع ۱۶ بیتی، قطعه ۵۱۲ نمونه‌ای و تاریخچه ۳۰ نمونه‌ای. \\
+\eng{FIR DMA} & تعداد انتقال = $(\mathrm{BurstSize}+1)\times(\mathrm{BurstCount}+1)$ و دو جهت حافظه به \eng{FIFO} یا \eng{FIFO} به حافظه. \\
+پردازنده & سه برنامه مستقل \eng{C} برای فیلتر، ۲ برابر و ۰٫۵ برابر اجرا می‌شوند؛ واکشی یا رمزگشایی دستور مدل نمی‌شود. \\
+اندازه‌ها & ورودی/تمیز ۲۲۰۵۰، خروجی ۲ برابر ۱۱۰۲۵ و خروجی ۰٫۵ برابر ۴۴۱۰۰ نمونه است؛ بالاترین آدرس خروجی گسترده \eng{0xAD43} و کمتر از \eng{0xB000} است. \\
+هم‌ارزی & فاز ۲ و ۳ همین نقشه، قرارداد، محاسبه، وقفه و مسیر \eng{FIFO} را مشترک دارند و در رگرسیون بیت‌به‌بیت یکسان‌اند. \\
+\end{tabularx}
+\end{center}
+
+\end{document}

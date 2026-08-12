@@ -1,0 +1,449 @@
+% !TeX program = xelatex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,top=20mm,bottom=21mm,left=18mm,right=18mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array,longtable}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!50!black}
+\usepackage{xepersian}
+
+\settextfont[Scale=1.02]{Vazirmatn}
+\setlatintextfont[Scale=0.91]{DejaVu Sans}
+\setmonofont[Scale=0.82]{DejaVu Sans Mono}
+\setdigitfont{Vazirmatn}
+
+\definecolor{controlblue}{HTML}{2F6FB0}
+\definecolor{legacygray}{HTML}{D9DEE5}
+\definecolor{busorange}{HTML}{F0A33A}
+\definecolor{datapurple}{HTML}{7857A6}
+\definecolor{datared}{HTML}{C74747}
+\definecolor{irqgreen}{HTML}{398B59}
+\definecolor{firblue}{HTML}{DCEBFA}
+\definecolor{tablehead}{HTML}{DCE8F4}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{پروژه توسعه سامانه \lr{SAYAC}}
+\fancyhead[L]{\lr{SystemC / FIR / DMA}}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.5pt}
+\setlist[itemize]{itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{itemsep=2pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.22}
+
+\newcommand{\eng}[1]{\lr{#1}}
+\newcommand{\code}[1]{\lr{\texttt{#1}}}
+\newcommand{\wordaddress}{آدرسِ کلمه‌ای ۱۶ بیتی}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  {\Large دانشگاه تهران\par}
+  \vspace{3mm}
+  {\large دانشکده مهندسی برق و کامپیوتر\par}
+  \vspace{13mm}
+  {\large درس مدل‌سازی شیءگرای مدارهای الکترونیکی\par}
+  {\large نیمسال بهار ۱۴۰۵\par}
+  \vfill
+  {\Huge\bfseries توسعه سامانه نهفته \eng{SAYAC}\par}
+  \vspace{4mm}
+  {\LARGE\bfseries با شتاب‌دهنده \eng{FIR} سی‌ویک‌ضریبی و \eng{DMA} اختصاصی\par}
+  \vspace{8mm}
+  {\large\bfseries
+  \eng{SAYAC Embedded-System Extension with 31-Tap FIR Accelerator and Dedicated FIR DMA}\par}
+  \vfill
+  \begin{tabular}{rl}
+    نام دانشجو: & پرهام کیهانی \\
+    شماره دانشجویی: & ۲۲۰۷۰۳۰۸۹ \\
+    نوع تحویل: & پروژه نهایی \eng{SystemC} \\
+    تاریخ: & مرداد ۱۴۰۵
+  \end{tabular}
+  \vfill
+  {\small این گزارش بر اساس نسخه نهاییِ آزموده‌شده پروژه تهیه شده است.\par}
+\end{titlepage}
+
+\section{چکیده}
+
+در این پروژه، سامانه نهفته موجودِ \eng{SAYAC} با یک شتاب‌دهنده فیلتر
+\eng{FIR} سی‌ویک‌ضریبی و یک \eng{FIR DMA} اختصاصی توسعه داده شد. پردازنده
+با روش \eng{Processor Bracketing} و کلاس \code{DummyProcessor} مدل شده است: از دید سامانه یک آغازگر واقعی
+ارتباط است، اما به‌جای واکشی و رمزگشایی دستور، برنامه‌های مدیریتی زبان
+\eng{C} را اجرا می‌کند. در فاز ۲ ارتباط روی باس سیمی و در فاز ۳ همان سامانه
+منطقی با \eng{Abstract Communication Channel} پیاده شده است. صدای ورودی
+نویزدار به‌صورت دقیقِ \eng{Q1.15} فیلتر می‌شود و پردازنده همچنین خروجی‌های
+سرعتِ دو برابر و نیم‌سرعت را می‌سازد. اجرای نهایی ۴۴ آزمون، برابری بیت‌به‌بیت
+دو فاز و انطباق خروجی با مرجع مستقل را تأیید کرده است.
+
+\section{معماری کلی سامانه}
+
+شکل \ref{fig:overall} معماری نهایی را نشان می‌دهد. پردازنده رجیسترهای
+\eng{FIR} و \eng{FIR DMA} را پیکربندی می‌کند؛ خودِ فیلتر محاسبه را انجام
+می‌دهد و \eng{DMA} انتقال داده را بر عهده دارد. مؤلفه‌های موجود
+\eng{SAYAC} شامل حافظه، شتاب‌دهنده ضرب ماتریسی، \eng{DMA} قدیمی و
+\eng{PIC} در هر دو فاز حفظ شده‌اند.
+
+\begin{figure}[ht]
+\centering
+\begin{latin}
+\resizebox{0.97\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\small,
+  >=Latex,
+  box/.style={draw,rounded corners=2pt,minimum width=27mm,minimum height=10mm,align=center,thick},
+  link/.style={draw,thick,-{Latex[length=2.2mm]}},
+  irq/.style={draw=irqgreen,very thick,-{Latex[length=2.2mm]}},
+  indata/.style={draw=datapurple,very thick,-{Latex[length=2.2mm]}},
+  outdata/.style={draw=datared,very thick,-{Latex[length=2.2mm]}}
+]
+\node[box,fill=controlblue!18] (cpu) at (0,0) {Processor\\Bracket};
+\node[box,fill=busorange!28,minimum width=32mm,minimum height=17mm] (ic) at (4.0,0)
+  {System\\Interconnect};
+\node[box,fill=legacygray] (ram) at (8.0,2.2) {RAM\\\scriptsize 45,056 words};
+\node[box,fill=legacygray] (mma) at (8.0,0.75) {Existing MatMul};
+\node[box,fill=legacygray] (ldma) at (11.2,0.75) {Legacy DMA};
+\node[box,fill=legacygray] (pic) at (14.4,0.75) {PIC};
+\node[box,fill=firblue] (fdma) at (8.0,-1.35) {Dedicated\\FIR DMA};
+\node[box,fill=datapurple!13,minimum width=22mm] (in) at (11.0,-1.35) {Input FIFO};
+\node[box,fill=firblue,minimum width=25mm,minimum height=13mm] (fir) at (14.3,-2.5) {31-Tap\\FIR};
+\node[box,fill=datared!12,minimum width=22mm] (out) at (11.0,-3.65) {Output FIFO};
+\node[draw=controlblue,dashed,rounded corners,fit=(fdma)(in)(fir)(out),inner sep=4mm,
+      label={[controlblue]below:FIR subsystem}] (grp) {};
+
+\draw[link] (cpu) -- (ic);
+\draw[link] (ic) -- (ram);
+\draw[link] (ic) -- (mma);
+\draw[link] (ic) -- (ldma);
+\draw[link] (ic) -- (pic);
+\draw[link] (ic) -- (fdma);
+\draw[indata] (fdma) -- (in);
+\draw[indata] (in) -- (fir);
+\draw[outdata] (fir) -- (out);
+\draw[outdata] (out) -- (fdma);
+\coordinate (irqjoin) at (4.0,-5.4);
+\draw[draw=irqgreen,very thick] (fir.south) |- (irqjoin);
+\draw[draw=irqgreen,very thick] (fdma.south) |- (irqjoin);
+\draw[irq] (irqjoin) -| node[below,pos=0.40]{separate FIR / DMA interrupts} (cpu.south);
+\end{tikzpicture}}
+\end{latin}
+\caption{معماری کلی سامانه نهایی؛ دسترسی \eng{DMA} به حافظه فقط از میان اتصال مشترک انجام می‌شود.}
+\label{fig:overall}
+\end{figure}
+
+چرخه اصلی داده چنین است:
+\begin{latin}
+\[
+\mathrm{RAM} \rightarrow \mathrm{FIR\ DMA} \rightarrow \mathrm{Input\ FIFO}
+\rightarrow \mathrm{FIR} \rightarrow \mathrm{Output\ FIFO}
+\rightarrow \mathrm{FIR\ DMA} \rightarrow \mathrm{RAM}
+\]
+\end{latin}
+دو مسیر \eng{FIFO} از نوع ازپیش‌تعریف‌شده \eng{SystemC sc\_fifo} هستند.
+وقفه‌های سطحیِ \eng{FIR} و \eng{FIR DMA} جداگانه به پردازنده اعلام می‌شوند؛
+بنابراین پایان انتقال به‌اشتباه معادل پایان محاسبه فرض نمی‌شود.
+
+\clearpage
+\section{بخش ۱ ـ شتاب‌دهنده \eng{FIR}}
+
+\subsection*{مدل عملکردی باس}
+
+شتاب‌دهنده یک \eng{Bus Functional Model (BFM)} است. از بیرون دارای رجیسترهای
+حافظه‌نگاشت، ورودی و خروجی \eng{FIFO} و خروجی وقفه است و رفتاری شبیه سخت‌افزار
+دارد؛ درون مدل، عملیات فیلتر با کد ++\eng{C} اجرا می‌شود. قرارداد رجیستری در
+هر دو فاز از \code{FirRegisterModel} مشترک استفاده می‌کند و تنها آداپتور
+ارتباطی متفاوت است.
+
+\subsection*{محاسبه سی‌ویک‌ضریبی و \eng{Q1.15}}
+
+برای هر نمونه، رابطه زیر محاسبه می‌شود:
+\begin{equation}
+ y[n] = \sum_{k=0}^{30} h[k]x[n-k].
+\end{equation}
+نمونه و ضریب هر دو عدد صحیح علامت‌دار ۱۶ بیتی با نمایش \eng{Q1.15} هستند.
+حاصل‌ضرب‌ها در انباشتگر ۶۴ بیتی جمع می‌شوند؛ سپس مقدار ۱۵ بیت به راست شیفت
+داده شده و به بازه $[-32768,32767]$ اشباع می‌شود. این سیاست دقیقاً در
+\code{FirCore::scale\_and\_saturate} اعمال می‌شود و هیچ محاسبه ممیز شناور در
+مسیر اصلی وجود ندارد.
+
+\begin{center}
+\begin{latin}
+\rowcolors{2}{white}{gray!7}
+\begin{tabular}{ccl}
+\toprule
+\textbf{Offset} & \textbf{Global address} & \textbf{Function} \\
+\midrule
+0x00 & 0xB01C & Control: START, CLEAR\_HISTORY \\
+0x01 & 0xB01D & Status: BUSY, DONE, ERROR, IRQ\_PENDING (W1C) \\
+0x02 & 0xB01E & Sample Count \\
+0x04--0x22 & 0xB020--0xB03E & Coefficients 0--30 (signed Q1.15) \\
+\bottomrule
+\end{tabular}
+\end{latin}
+\end{center}
+
+\subsection*{قطعه‌های ۵۱۲ نمونه‌ای و پیوستگی تاریخچه}
+
+برنامه پردازنده برای هر کار حداکثر ۵۱۲ نمونه تعیین می‌کند. فیلتر
+سی‌ویک‌ضریبی برای محاسبه نخستین خروجی قطعه بعدی به ۳۰ نمونه قبلی نیاز دارد؛
+در نتیجه آرایه تاریخچه در مرز قطعه‌های یک جریان پاک نمی‌شود. دستور
+\eng{CLEAR\_HISTORY} تنها در ابتدای یک صوت مستقل یا هنگام بازنشانی به‌کار
+می‌رود. پایان موفق یا خطای تعداد صفر، بیت \eng{IRQ\_PENDING} را فعال می‌کند؛
+وقفه تا نوشتن یک در همان بیت وضعیت باقی می‌ماند.
+
+\section{بخش ۲ ـ \eng{FIR DMA} اختصاصی}
+
+اگر پردازنده تک‌تک نمونه‌ها را کپی کند، زمان پردازنده صرف جابه‌جایی می‌شود.
+\eng{FIR DMA} این وظیفه را مستقل انجام می‌دهد و پردازنده فقط آدرس، جهت و شکل
+تراکنش را برنامه‌ریزی می‌کند. این مؤلفه دو نقش دارد:
+
+\begin{itemize}
+  \item از دید پردازنده، یک \eng{Target/Slave} حافظه‌نگاشت برای پیکربندی است؛
+  \item از دید حافظه، یک \eng{Initiator/Master} است که تراکنش خواندن یا نوشتن صادر می‌کند.
+\end{itemize}
+
+هیچ اشاره‌گر یا دسترسی پشت‌در به حافظه وجود ندارد. موتور مشترک
+\code{FirDmaEngine} تنها رابط \code{FirDmaMemoryIf} را می‌بیند؛ آداپتور فاز ۲
+آن را به باس سیمی و آداپتور فاز ۳ به \eng{SharedBusChannel} وصل می‌کند.
+
+\begin{center}
+\begin{latin}
+\rowcolors{2}{white}{gray!7}
+\begin{tabularx}{0.94\textwidth}{c c l X}
+\toprule
+\textbf{Offset} & \textbf{Address} & \textbf{Register} & \textbf{Actual meaning} \\
+\midrule
+0x00 & 0xB018 & Base Address & First RAM word \\
+0x01 & 0xB019 & Config & bit 0 Enable; bit 1 Direction; bits 5:2 Burst Size$-1$; bits 14:6 Burst Count$-1$; bit 15 IRQ Enable \\
+0x02 & 0xB01A & Status & Busy, Done, completed Direction, Error, IRQ Pending/W1C \\
+0x03 & 0xB01B & Transferred & Number of samples completed \\
+\bottomrule
+\end{tabularx}
+\end{latin}
+\end{center}
+
+تعداد کل انتقال از رابطه
+\eng{$(BurstSizeField+1)\times(BurstCountField+1)$} به‌دست می‌آید. جهت صفر
+مسیر \eng{RAM $\rightarrow$ FIR input FIFO} و جهت یک مسیر
+\eng{FIR output FIFO $\rightarrow$ RAM} است. این دو فیلد فقط شکل انتقال موتور
+\eng{FIR DMA} را مشخص می‌کنند؛ باس قابلیت تراکنش چندضربی ندارد و موتور برای هر
+کلمه یک خواندن یا نوشتن عادی صادر می‌کند. کار با تعداد صفر یا محدوده‌ای بیرون
+حافظه با پاسخ خطا پایان می‌یابد و بن‌بست ایجاد نمی‌کند.
+
+\clearpage
+\section{بخش ۳ ـ یکپارچه‌سازی \eng{SAYAC} با باس سیمی}
+
+فاز ۲ همان مرز سخت‌افزارمانندِ موردنیاز تکلیف را نگه می‌دارد و مستقیماً نمونه
+\code{Bus<16,3,6>} تأمین‌شده با \eng{SAYAC} را به‌کار می‌گیرد. پردازنده،
+\eng{DMA} قدیمی و \eng{FIR DMA} برای مالکیت باس درخواست می‌دهند. باس آدرس،
+داده، خواندن/نوشتن، انتخاب هدف، آماده و درخواست/اعطا را در سطح سیگنال مدیریت
+می‌کند. الگوریتم داوری فایل اصلی \code{sayac/Bus.h} تغییر نکرده است، باس
+تراکنش چندضربی ندارد و \eng{DMA} و \eng{MatMul} موجود نیز بدون تغییر مانده‌اند.
+
+همه آدرس‌ها \wordaddress هستند و جدول از ثابت‌های واقعی
+\code{include/address\_map.h} استخراج شده است.
+
+\begin{center}
+\begin{latin}
+\rowcolors{2}{white}{gray!7}
+\begin{tabular}{l c c c l}
+\toprule
+\textbf{Region} & \textbf{Base} & \textbf{End} & \textbf{Words} & \textbf{Origin} \\
+\midrule
+RAM & 0x0000 & 0xAFFF & 45056 & Original SAYAC \\
+MatMul & 0xB000 & 0xB007 & 8 & Original SAYAC \\
+Legacy DMA & 0xB008 & 0xB00F & 8 & Original SAYAC \\
+PIC & 0xB010 & 0xB017 & 8 & Original SAYAC \\
+FIR DMA & 0xB018 & 0xB01B & 4 & New \\
+31-Tap FIR & 0xB01C & 0xB03F & 36 & New \\
+\bottomrule
+\end{tabular}
+\end{latin}
+\end{center}
+
+تعریف‌های نوع‌دار در \code{address\_map.hpp} در زمان ترجمه هم‌پوشانی‌ها و
+پیوستگی نواحی اصلی را کنترل می‌کنند. آزمون‌های رمزگشایی نیز نگاشت واقعی باس
+سیمی و کانال را بررسی می‌کنند. بازه \eng{0xB040--0xFFFF} بدون هدف است و
+تراکنش آن با خطای صریح خاتمه می‌یابد.
+
+\section{بخش ۴ ـ \eng{Processor Bracketing}}
+
+پردازنده از دید ارتباط یک آغازگر واقعی است: حافظه و رجیسترها را با پروتکل فاز
+فعال می‌خواند و می‌نویسد و وقفه‌ها را انتظار می‌کشد. درون براکت، مدلِ
+واکشی/رمزگشایی/اجرای مجموعه‌دستور وجود ندارد؛ یک \code{SC\_THREAD} برنامه
+مدیریتی \eng{C} را از راه یک \eng{HAL} باریک اجرا می‌کند:
+
+\begin{latin}
+\[
+\mathrm{C\ program} \rightarrow \mathrm{Processor\ HAL}
+\rightarrow \mathrm{Processor\ Bracket} \rightarrow \mathrm{Bus/Channel}
+\]
+\end{latin}
+
+سه برنامه واقعی پروژه عبارت‌اند از:
+\begin{itemize}
+  \item \code{software/filter\_program.c}: بارگذاری ضرایب، پاک‌سازی آغاز جریان، زمان‌بندی قطعه‌ها، پیکربندی \eng{DMA} و انتظار وقفه؛
+  \item \code{software/double\_speed\_program.c}: نگه‌داشتن هر نمونه دوم؛
+  \item \code{software/half\_speed\_program.c}: درج میانگین صحیح بین نمونه‌ها.
+\end{itemize}
+
+این برنامه‌ها سه فایل اجرایی و سه اجرای مستقل هستند: خروجی اجرای فیلتر ورودی
+اجرای دوبرابر یا نیم‌سرعت می‌شود، اما هر سه تبدیل در یک شبیه‌سازی زنجیره
+نمی‌شوند. به همین دلیل هر اجرا می‌تواند همان فضای حافظه را دوباره به‌کار گیرد.
+
+مالکیت وظایف روشن است: \eng{FIR} فیلتر می‌کند، \eng{DMA} داده جابه‌جا می‌کند
+و پردازنده زمان‌بندی و تبدیل سرعت را انجام می‌دهد.
+
+\clearpage
+\section{بخش ۵ ـ \eng{Abstract Communication Channel}}
+
+تفاوت فاز ۲ و ۳ در سازوکار ارتباط است، نه در سامانه منطقی. حافظه، نقشه آدرس،
+قرارداد رجیسترها، محاسبه، \eng{FIFO}ها، وقفه و برنامه‌های \eng{C} مشترک
+هستند. در فاز ۳ آغازگرها به‌جای دست‌کاری سیگنال‌های آماده، انتخاب، آدرس یا
+درخواست/اعطا، یک تراکنش خواندن/نوشتن را از \code{sc\_port} به رابط
+\code{BusTransportIf} می‌فرستند. هدف‌ها با \code{sc\_export} رابط
+\code{BusTargetIf} را عرضه می‌کنند.
+
+\begin{figure}[ht]
+\centering
+\begin{latin}
+\resizebox{0.93\textwidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\small,>=Latex,
+  box/.style={draw,rounded corners,minimum width=29mm,minimum height=10mm,align=center,thick},
+  arr/.style={very thick,-{Latex[length=2.2mm]}}]
+\node[box,fill=controlblue!18] (cpu) at (0,2) {Processor};
+\node[box,fill=firblue] (fdma) at (0,0.5) {FIR DMA};
+\node[box,fill=legacygray] (ldma) at (0,-1) {Legacy DMA};
+\node[box,fill=busorange!30,minimum width=43mm,minimum height=26mm] (bus) at (5,0.5)
+  {SharedBusChannel\\\scriptsize arbitration, decode, sync, timing, routing};
+\node[box,fill=firblue] (native) at (10,2) {Native Targets\\\scriptsize RAM, FIR, FIR DMA};
+\node[box,fill=busorange!12] (hier) at (10,-0.3) {Hierarchical\\Channels};
+\node[box,fill=legacygray] (legacy) at (14,-0.3) {Legacy SAYAC IP\\\scriptsize MatMul, DMA, PIC};
+\node[box,fill=white] (mon) at (10,-2.1) {Transaction Monitor};
+\draw[arr] (cpu) -- (bus);
+\draw[arr] (fdma) -- (bus);
+\draw[arr] (ldma) -- (bus);
+\draw[arr] (bus) -- (native);
+\draw[arr] (bus) -- (hier);
+\draw[arr] (hier) -- (legacy);
+\draw[dashed,thick,-{Latex}] (bus) -- (mon);
+\end{tikzpicture}}
+\end{latin}
+\caption{انتزاع ارتباط در فاز ۳ و مرز کانال سلسله‌مراتبی.}
+\label{fig:channel}
+\end{figure}
+
+\subsection*{وظایف \eng{SharedBusChannel}}
+
+این کانال ارتباط و همگام‌سازی را یک‌جا نگه می‌دارد: ثبت درخواست معلق هر آغازگر،
+داوری قطعی \eng{Round-Robin}، رمزگشایی آدرس سراسری، تبدیل فقط یک‌باره به آدرس
+محلی هدف، مسیریابی پاسخ، تکمیل خطا، تأخیرهای حالت تابعی یا زمان‌دار و ثبت رد
+تراکنش. مالکیت یک تراکنش تا پاسخ هدف اتمی است و پس از موفقیت یا خطا آزاد
+می‌شود؛ بنابراین ترتیب رقابت فقط محصول اتفاقیِ \code{sc\_mutex} نیست.
+
+\subsection*{کانال سلسله‌مراتبی}
+
+\eng{MatMul}، \eng{DMA} قدیمی و \eng{PIC} مؤلفه‌های سیگنال‌سطح موجود هستند.
+برای جلوگیری از بازنویسی آن‌ها، کانال هدف سلسله‌مراتبی یک تراکنش انتزاعی را
+می‌پذیرد و درون مرز خود آدرس، داده، خواندن، نوشتن،
+\eng{chip-select} و \eng{ready} را راه‌اندازی می‌کند. پلِ آغازگر نیز درخواست
+\eng{DMA} قدیمی را به تراکنش تبدیل می‌کند. در نتیجه سیم‌ها پنهان‌اند، اما رفتار
+اصلی \eng{SAYAC} حفظ شده است.
+
+\clearpage
+\section{پردازش صوت و تبدیل‌های پردازنده}
+
+\subsection*{جریان کامل فیلتر}
+
+در آغاز، نیم‌ثانیه اول صوت، یعنی ۲۲۰۵۰ نمونه تک‌کاناله با نرخ ۴۴۱۰۰ هرتز، و
+ضرایب در حافظه مدل قرار می‌گیرند. برنامه \eng{C} ضرایب را از
+حافظه خوانده و در رجیسترهای فیلتر می‌نویسد، تاریخچه جریان تازه را پاک می‌کند
+و برای هر قطعه ابتدا \eng{FIR} و انتقال \eng{RAM $\rightarrow$ FIFO} را
+راه‌اندازی می‌کند. پس از پایان انتقال ورودی، مسیر
+\eng{FIFO $\rightarrow$ RAM} را فعال کرده و پایان مستقل فیلتر و \eng{DMA} را
+تأیید می‌کند. آدرس پایه انتقال خروجی دقیقاً با آدرس پایه انتقال ورودی همان
+قطعه برابر است؛ بنابراین نتیجه فیلتر روی همان ناحیه صوت نویزدار نوشته می‌شود.
+
+این ۲۲۰۵۰ نمونه در ۴۳ قطعه کامل ۵۱۲تایی و یک قطعه نهایی ۳۴تایی پردازش
+می‌شوند. نمونه نهایی پُر نمی‌شود و شمار خروجی همان ۲۲۰۵۰ باقی می‌ماند. تاریخچه
+۳۰ نمونه‌ای داخل مدل \eng{FIR} میان این قطعه‌ها حفظ می‌شود. جریان عادی پروژه
+هیچ تقسیم‌بندی یا مونتاژ چندپنجره‌ای در میزبان ندارد.
+
+\subsection*{سرعت دو برابر}
+
+پردازنده هر نمونه دوم خروجی تمیز را نگه می‌دارد:
+\[
+ y_{2x}[n]=x_{clean}[2n].
+\]
+برای ورودی ۲۲۰۵۰ نمونه‌ای، خروجی دقیقاً ۱۱۰۲۵ نمونه دارد. حلقه رو به جلو است و
+خروجی را از ابتدای همان ناحیه حافظه می‌نویسد؛ چون خروجی کوتاه‌تر است، داده
+خوانده‌نشده بازنویسی نمی‌شود.
+
+\subsection*{نیم‌سرعت}
+
+پردازنده نمونه اصلی و میانگین صحیحِ آن با نمونه بعدی را می‌نویسد:
+\[
+ y[2n]=x[n], \qquad
+ y[2n+1]=\frac{x[n]+x[n+1]}{2}.
+\]
+محاسبه با جمع ۳۲ بیتی علامت‌دار و تقسیم صحیح به صفر انجام می‌شود. برای نمونه
+آخر، $x[n+1]=x[n]$ در نظر گرفته می‌شود؛ پس آخرین مقدار درج‌شده تکرار نمونه
+آخر و اندازه خروجی دقیقاً $2N=44100$ است. حلقه از انتها به ابتدا حرکت می‌کند
+تا گسترش درجا، داده خوانده‌نشده را خراب نکند. با پایه صوت \eng{0x0100}،
+بالاترین کلمه نوشته‌شده \eng{0xAD43} است و از آغاز فضای جانبی \eng{0xB000}
+کمتر می‌ماند.
+
+\section{اعتبارسنجی و نتایج}
+
+نسخه نهایی از یک پوشه ساخت خالی با فرمان \code{make regression} اجرا شد.
+مقایسه‌ها دقیقِ عدد صحیح هستند و تلورانس ممیز شناور ندارند.
+
+\begin{center}
+\begin{latin}
+\rowcolors{2}{white}{gray!7}
+\begin{tabularx}{0.95\textwidth}{l c X}
+\toprule
+\textbf{Check} & \textbf{Result} & \textbf{Measured evidence} \\
+\midrule
+Complete regression & PASS & 44/44 tests; 0 failed \\
+FIR vs independent Q1.15 reference & PASS & 22,050 exact integer samples \\
+Phase 2 vs Phase 3 & PASS & Bit-exact for 1x, 2x, and 0.5x \\
+FIR DMA directions & PASS & RAM$\rightarrow$FIR and FIR$\rightarrow$RAM \\
+History across 512-sample chunks & PASS & Exact boundary and full-audio comparisons \\
+Interrupt/status behavior & PASS & Level IRQ, status relation, W1C clear, reset \\
+1x output & PASS & 22,050 samples; 0.5 s at 44.1 kHz \\
+2x output & PASS & 11,025 samples; 0.25 s at 44.1 kHz \\
+0.5x output & PASS & 44,100 samples; 1.0 s at 44.1 kHz \\
+WAV/TXT round trip & PASS & Exact equality for all three outputs \\
+Legacy SAYAC integration & PASS & MatMul, legacy DMA, PIC addressable in both phases \\
+\bottomrule
+\end{tabularx}
+\end{latin}
+\end{center}
+
+فایل‌های نهایی \code{results/clean.wav}، \code{clean\_2x.wav} و
+\code{clean\_0\_5x.wav} تک‌کاناله، \eng{PCM} علامت‌دار ۱۶ بیتی و با نرخ
+۴۴۱۰۰ هرتز هستند. آزمون‌های واحد، یکپارچه‌سازی و هم‌ارزی به‌ترتیب ۳۹، ۲ و ۳
+مورد را پوشش می‌دهند.
+
+\section{جمع‌بندی}
+
+سامانه موجود \eng{SAYAC} با حفظ باس، داور، \eng{DMA} و \eng{MatMul} اصلی و
+افزودن دو ناحیه جدید، با مسیر شتاب‌یافته فیلتر توسعه یافت. \eng{FIR} محاسبه
+دقیق \eng{Q1.15} را انجام می‌دهد،
+\eng{FIR DMA} داده را فقط از مسیر اتصال مشترک جابه‌جا می‌کند و پردازنده
+زمان‌بندی و تبدیل‌های سرعت را در برنامه‌های \eng{C} بر عهده دارد.
+\eng{Processor Bracketing} نیاز به شبیه‌سازی مجموعه‌دستور را حذف کرده و در
+عین حال رفتار ارتباطی پردازنده را حفظ می‌کند. در فاز ۳، کانال‌های انتزاعی و
+سلسله‌مراتبی سطح ارتباط را بالا می‌برند، در حالی که همان نقشه، قرارداد و
+نتیجه عددی فاز باس سیمی باقی می‌ماند.
+
+\end{document}
